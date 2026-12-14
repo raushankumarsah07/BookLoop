@@ -5,7 +5,7 @@ import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { useForm, type Path, type UseFormRegister } from "react-hook-form";
 
-import { enableSellerRole, submitBookListing } from "@/app/actions/seller";
+import { deleteBookListing, enableSellerRole, submitBookListing } from "@/app/actions/seller";
 import { listingFormSchema, type ListingFormValues } from "@/lib/validations/books";
 
 export function EnableSellerButton() {
@@ -35,6 +35,38 @@ export function EnableSellerButton() {
         {isPending ? "Setting up…" : "Become a seller"}
       </button>
       {message && <p aria-live="polite" className="mt-3 text-sm text-[#69776a]">{message}</p>}
+    </div>
+  );
+}
+
+export function RemoveListingButton({ bookId }: { bookId: string }) {
+  const [message, setMessage] = useState("");
+  const [isPending, setIsPending] = useState(false);
+
+  async function onRemove() {
+    if (!window.confirm("Remove this pending or rejected listing?")) return;
+    setMessage("");
+    setIsPending(true);
+    try {
+      const result = await deleteBookListing(bookId);
+      setMessage(result.message);
+      if (result.ok) window.location.reload();
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  return (
+    <div className="mt-2">
+      <button
+        className="text-xs font-semibold text-rose-700 underline-offset-2 hover:underline disabled:opacity-50"
+        disabled={isPending}
+        onClick={onRemove}
+        type="button"
+      >
+        {isPending ? "Removing…" : "Remove listing"}
+      </button>
+      {message && <p aria-live="polite" className="mt-1 text-xs text-rose-700">{message}</p>}
     </div>
   );
 }

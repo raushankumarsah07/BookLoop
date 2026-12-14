@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { listingFormSchema } from "@/lib/validations/books";
@@ -35,6 +36,62 @@ export async function enableSellerRole(): Promise<SellerActionResult> {
 
   revalidatePath("/sell");
   return { ok: true, message: "Seller access is ready." };
+}
+
+export async function deleteBookListing(bookId: string): Promise<SellerActionResult> {
+  const parsedId = z.uuid().safeParse(bookId);
+  if (!parsedId.success) {
+    return { ok: false, message: "That listing could not be found." };
+  }
+
+  const supabase = await createClient({ writeCookies: true });
+  const { data: auth, error: authError } = await supabase.auth.getClaims();
+  if (authError) {
+    throw new Error(`Unable to verify your BookLoop session: ${authError.message}`);
+  }
+  const userId = auth?.claims?.sub;
+  if (!userId) {
+    return { ok: false, message: "Sign in before managing your listings." };
+  }
+
+  const { data: images, error: imagesError } = await supabase
+    .from("book_images")
+    .select("storage_path")
+    .eq("book_id", parsedId.data);
+  if (imagesError) {
+    throw new Error(`Unable to load listing photos: ${imagesError.message}`);
+  }
+
+  const { data: deleted, error: deleteError } = await supabase
+    .from("books")
+    .delete()
+    .eq("id", parsedId.data)
+    .eq("seller_id", userId)
+    .in("status", ["pending", "rejected"])
+    .select("id")
+    .maybeSingle();
+
+  if (deleteError) {
+    throw new Error(`Unable to remove this listing: ${deleteError.message}`);
+  }
+  if (!deleted) {
+    return { ok: false, message: "Only your pending or rejected listings can be removed." };
+  }
+
+  const paths = images.map(({ storage_path }) => storage_path);
+  if (paths.length > 0) {
+    const { error: storageError } = await supabase.storage.from("book-images").remove(paths);
+    if (storageError) {
+      revalidatePath("/sell");
+      return {
+        ok: false,
+        message: `The listing was removed, but some stored photos need cleanup: ${storageError.message}`,
+      };
+    }
+  }
+
+  revalidatePath("/sell");
+  return { ok: true, message: "Listing removed." };
 }
 
 export async function submitBookListing(formData: FormData): Promise<SellerActionResult> {

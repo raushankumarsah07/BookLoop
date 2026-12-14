@@ -5,7 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
-import { ListingWizard, EnableSellerButton } from "@/components/seller/seller-actions";
+import { ListingWizard, EnableSellerButton, RemoveListingButton } from "@/components/seller/seller-actions";
 import { createClient } from "@/lib/supabase/server";
 import type { ListingStatus } from "@/types/database";
 
@@ -75,15 +75,25 @@ async function SellerContent() {
     );
   }
 
-  const [{ data: subjects, error: subjectError }, { data: books, error: booksError }] =
+  const [
+    { data: subjects, error: subjectError },
+    { data: books, error: booksError },
+    { data: payouts, error: payoutsError },
+  ] =
     await Promise.all([
       supabase.from("categories").select("name").eq("type", "subject").order("name"),
       supabase
         .from("books")
-        .select("id,title,class_level,board,status,price_paise,created_at")
+        .select("id,title,class_level,board,status,is_available,price_paise,created_at")
         .eq("seller_id", userId)
         .order("created_at", { ascending: false })
-        .limit(8),
+        .limit(50),
+      supabase
+        .from("payouts")
+        .select("id,net_paise,status,created_at,paid_at")
+        .eq("seller_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(50),
     ]);
 
   if (subjectError) {
@@ -92,10 +102,19 @@ async function SellerContent() {
   if (booksError) {
     throw new Error(`Unable to load your listings: ${booksError.message}`);
   }
+  if (payoutsError) {
+    throw new Error(`Unable to load your seller earnings: ${payoutsError.message}`);
+  }
 
   const totalListings = books.length;
   const waiting = books.filter((book) => book.status === "pending").length;
-  const live = books.filter((book) => book.status === "approved").length;
+  const live = books.filter((book) => book.status === "approved" && book.is_available).length;
+  const pendingEarnings = payouts
+    .filter(({ status }) => status === "pending")
+    .reduce((total, payout) => total + payout.net_paise, 0);
+  const paidEarnings = payouts
+    .filter(({ status }) => status === "paid")
+    .reduce((total, payout) => total + payout.net_paise, 0);
 
   return (
     <div className="mx-auto max-w-[1320px] px-5 py-10 sm:px-8 sm:py-14">
@@ -119,6 +138,16 @@ async function SellerContent() {
         <SellerStat icon={Clock3} label="Awaiting approval" value={waiting} />
         <SellerStat icon={PackageCheck} label="Live listings" value={live} />
       </div>
+
+      <section className="mt-5 grid gap-4 rounded-[1.7rem] border border-[#173c30]/10 bg-white/80 p-5 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:p-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#71825c]">Seller earnings</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#173c30]">₹{(pendingEarnings / 100).toLocaleString("en-IN")} pending</h2>
+          <p className="mt-1 text-sm text-[#718071]">Your share is recorded after payment capture and settled manually by BookLoop.</p>
+        </div>
+        <EarningStat label="Paid out" value={paidEarnings} />
+        <EarningStat label="Payout records" value={payouts.length} isCount />
+      </section>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
         <section>
@@ -144,9 +173,12 @@ async function SellerContent() {
                     <p className="mt-1 text-xs text-[#818a80]">
                       Class {book.class_level} · {book.board} · ₹{(book.price_paise / 100).toLocaleString("en-IN")}
                     </p>
+                    {(book.status === "pending" || book.status === "rejected") && (
+                      <RemoveListingButton bookId={book.id} />
+                    )}
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${listingStatus[book.status].className}`}>
-                    {listingStatus[book.status].label}
+                    {book.status === "approved" && !book.is_available ? "Reserved / sold" : listingStatus[book.status].label}
                   </span>
                 </li>
               ))}
@@ -154,6 +186,40 @@ async function SellerContent() {
           )}
         </section>
       </div>
+
+      <section className="mt-8 rounded-[1.7rem] border border-[#173c30]/10 bg-white/70 p-5 sm:p-6">
+        <h2 className="text-lg font-semibold text-[#23372a]">Payout history</h2>
+        {payouts.length === 0 ? (
+          <p className="mt-3 rounded-xl bg-[#f5f6ef] p-4 text-sm leading-6 text-[#718071]">
+            When a buyer&apos;s payment is captured, your share and platform fee will appear here.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-[#173c30]/10">
+            {payouts.map((payout) => (
+              <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0" key={payout.id}>
+                <div>
+                  <p className="text-sm font-semibold text-[#315844]">₹{(payout.net_paise / 100).toLocaleString("en-IN")}</p>
+                  <p className="mt-1 text-xs text-[#818a80]">{new Date(payout.paid_at ?? payout.created_at).toLocaleDateString("en-IN", { dateStyle: "medium" })}</p>
+                </div>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${payout.status === "paid" ? "bg-emerald-50 text-emerald-800" : payout.status === "on_hold" ? "bg-amber-50 text-amber-800" : "bg-stone-100 text-stone-700"}`}>
+                  {payout.status.replaceAll("_", " ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function EarningStat({ label, value, isCount = false }: { label: string; value: number; isCount?: boolean }) {
+  return (
+    <div className="min-w-32 rounded-2xl bg-[#f4f4ed] p-4">
+      <p className="text-xs text-[#718071]">{label}</p>
+      <p className="mt-2 text-lg font-semibold text-[#173c30]">
+        {isCount ? value : `₹${(value / 100).toLocaleString("en-IN")}`}
+      </p>
     </div>
   );
 }

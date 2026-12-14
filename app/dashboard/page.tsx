@@ -10,14 +10,15 @@ export default async function DashboardPage() {
   if (error) {
     throw new Error(`Unable to verify your BookLoop session: ${error.message}`);
   }
-  if (!data.claims?.sub) {
+  const userId = data?.claims?.sub;
+  if (!userId) {
     redirect("/auth/sign-in?next=/dashboard");
   }
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("display_name")
-    .eq("id", data.claims.sub)
+    .eq("id", userId)
     .maybeSingle();
 
   if (profileError) {
@@ -27,7 +28,7 @@ export default async function DashboardPage() {
   const { data: roles, error: rolesError } = await supabase
     .from("user_roles")
     .select("role")
-    .eq("user_id", data.claims.sub);
+    .eq("user_id", userId);
 
   if (rolesError) {
     throw new Error(`Unable to load your BookLoop roles: ${rolesError.message}`);

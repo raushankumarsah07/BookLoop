@@ -73,6 +73,7 @@ create table public.books (
   subject_category_id uuid not null references public.categories (id) on delete restrict,
   title text not null,
   author text not null,
+  subject text not null,
   class_level smallint not null check (class_level between 1 and 12),
   board text not null check (board in ('CBSE', 'ICSE', 'STATE')),
   state_board_name text,
@@ -90,7 +91,7 @@ create table public.books (
   search_vector tsvector generated always as (
     to_tsvector(
       'english',
-      coalesce(title, '') || ' ' || coalesce(author, '') || ' ' || coalesce(description, '')
+      coalesce(title, '') || ' ' || coalesce(author, '') || ' ' || coalesce(subject, '') || ' ' || coalesce(description, '')
     )
   ) stored,
   created_at timestamptz not null default now(),
@@ -273,6 +274,123 @@ $$;
 revoke all on function public.has_role(public.app_role) from public;
 grant execute on function public.has_role(public.app_role) to authenticated;
 grant execute on function public.has_role(public.app_role) to anon;
+
+create or replace function public.submit_book_listing(listing jsonb, image_paths text[])
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  subject_id uuid;
+  pickup_address_id uuid;
+  new_book_id uuid;
+  image_path text;
+begin
+  if (select auth.uid()) is null or not public.has_role('seller') then
+    raise exception 'An authenticated seller account is required';
+  end if;
+
+  if coalesce(cardinality(image_paths), 0) not between 1 and 5 then
+    raise exception 'A listing must include between one and five book photos';
+  end if;
+
+  foreach image_path in array image_paths loop
+    if left(image_path, length((select auth.uid())::text) + 1)
+      <> (select auth.uid())::text || '/' then
+      raise exception 'Book photos must be stored in the signed-in seller folder';
+    end if;
+  end loop;
+
+  select id
+  into subject_id
+  from public.categories
+  where type = 'subject'
+    and lower(name) = lower(listing ->> 'subject');
+
+  if subject_id is null then
+    raise exception 'Choose a subject from the available categories';
+  end if;
+
+  insert into public.addresses (
+    user_id,
+    label,
+    recipient_name,
+    phone,
+    line1,
+    line2,
+    area,
+    city,
+    state,
+    postal_code,
+    is_default
+  )
+  values (
+    (select auth.uid()),
+    'Book pickup',
+    listing -> 'pickup_address' ->> 'recipient_name',
+    listing -> 'pickup_address' ->> 'phone',
+    listing -> 'pickup_address' ->> 'line1',
+    nullif(listing -> 'pickup_address' ->> 'line2', ''),
+    listing -> 'pickup_address' ->> 'area',
+    listing -> 'pickup_address' ->> 'city',
+    listing -> 'pickup_address' ->> 'state',
+    listing -> 'pickup_address' ->> 'postal_code',
+    false
+  )
+  returning id into pickup_address_id;
+
+  insert into public.books (
+    seller_id,
+    subject_category_id,
+    title,
+    author,
+    subject,
+    class_level,
+    board,
+    state_board_name,
+    edition,
+    condition,
+    mrp_paise,
+    price_paise,
+    description,
+    pickup_address_id,
+    city,
+    area,
+    status
+  )
+  values (
+    (select auth.uid()),
+    subject_id,
+    listing ->> 'title',
+    listing ->> 'author',
+    listing ->> 'subject',
+    (listing ->> 'class_level')::smallint,
+    listing ->> 'board',
+    nullif(listing ->> 'state_board_name', ''),
+    nullif(listing ->> 'edition', ''),
+    (listing ->> 'condition')::public.book_condition,
+    (listing ->> 'mrp_paise')::integer,
+    (listing ->> 'price_paise')::integer,
+    coalesce(listing ->> 'description', ''),
+    pickup_address_id,
+    listing -> 'pickup_address' ->> 'city',
+    listing -> 'pickup_address' ->> 'area',
+    'pending'
+  )
+  returning id into new_book_id;
+
+  foreach image_path in array image_paths loop
+    insert into public.book_images (book_id, storage_path, sort_order)
+    values (new_book_id, image_path, array_position(image_paths, image_path) - 1);
+  end loop;
+
+  return new_book_id;
+end;
+$$;
+
+revoke all on function public.submit_book_listing(jsonb, text[]) from public;
+grant execute on function public.submit_book_listing(jsonb, text[]) to authenticated;
 
 create or replace function public.create_profile_for_new_user()
 returns trigger

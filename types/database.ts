@@ -231,9 +231,9 @@ export type Database = {
         Partial<ProfileRow>
       >;
       user_roles: Table<
-        { user_id: string; role: AppRole; created_at: string },
-        { user_id: string; role: AppRole; created_at?: string },
-        { role?: AppRole }
+        { user_id: string; role: AppRole; is_active: boolean; created_at: string },
+        { user_id: string; role: AppRole; is_active?: boolean; created_at?: string },
+        { role?: AppRole; is_active?: boolean }
       >;
       categories: Table<
         CategoryRow,
@@ -342,6 +342,14 @@ export type Database = {
       cancel_checkout_order: {
         Args: { target_order_id: string; failure_note?: string };
         Returns: undefined;
+      };
+      assign_order_delivery: {
+        Args: { target_order_id: string; target_delivery_partner_id: string };
+        Returns: number;
+      };
+      get_admin_analytics: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
       };
       process_razorpay_webhook: {
         Args: {

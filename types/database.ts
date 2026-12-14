@@ -314,7 +314,18 @@ export type Database = {
         Partial<{ id: number; commission_bps: number; updated_at: string }>
       >;
     };
-    Views: { [_ in never]: never };
+    Views: {
+      seller_public_profiles: {
+        Row: {
+          id: string;
+          display_name: string;
+          avatar_url: string | null;
+          review_count: number;
+          average_rating: number | null;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
       submit_book_listing: {
         Args: { listing: Json; image_paths: string[] };

@@ -234,6 +234,20 @@ create table public.platform_settings (
   updated_at timestamptz not null default now()
 );
 
+create view public.seller_public_profiles
+with (security_invoker = false)
+as
+select
+  profiles.id,
+  profiles.display_name,
+  profiles.avatar_url,
+  count(reviews.id)::integer as review_count,
+  round(avg(reviews.rating), 1) as average_rating
+from public.profiles
+join public.user_roles on user_roles.user_id = profiles.id and user_roles.role = 'seller'
+left join public.reviews on reviews.seller_id = profiles.id
+group by profiles.id, profiles.display_name, profiles.avatar_url;
+
 insert into public.platform_settings (id, commission_bps)
 values (1, 1000)
 on conflict (id) do nothing;
@@ -780,6 +794,7 @@ create policy "Admins can update platform settings"
 
 grant usage on schema public to anon, authenticated;
 grant select on public.categories, public.books, public.book_images, public.reviews to anon, authenticated;
+grant select on public.seller_public_profiles to anon, authenticated;
 grant select, insert, update, delete on public.profiles to authenticated;
 revoke update on public.profiles from authenticated;
 grant update (display_name, phone, avatar_url) on public.profiles to authenticated;

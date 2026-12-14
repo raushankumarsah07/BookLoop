@@ -63,6 +63,46 @@ body {
   );
 }
 
+.book-cover-perspective {
+  perspective: 900px;
+}
+
+.book-cover-flip {
+  transform-style: preserve-3d;
+  transition: transform 620ms cubic-bezier(0.2, 0.7, 0.15, 1);
+}
+
+.group:hover .book-cover-flip,
+.group:focus-visible .book-cover-flip,
+.group:focus-within .book-cover-flip {
+  transform: rotateY(180deg);
+}
+
+.book-cover-face {
+  backface-visibility: hidden;
+}
+
+.book-cover-back {
+  transform: rotateY(180deg);
+}
+
+.filter-field {
+  min-height: 2.75rem;
+  width: 100%;
+  border: 1px solid rgba(23, 60, 48, 0.1);
+  border-radius: 0.85rem;
+  background: #fbfaf6;
+  padding: 0 0.85rem;
+  color: #23372a;
+  font-size: 0.875rem;
+  outline: none;
+}
+
+.filter-field:focus {
+  border-color: #52744f;
+  box-shadow: 0 0 0 3px rgba(82, 116, 79, 0.12);
+}
+
 .grain {
   position: relative;
   isolation: isolate;

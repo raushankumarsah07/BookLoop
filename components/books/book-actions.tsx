@@ -2,9 +2,10 @@
 
 import { Heart, ShoppingBag } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { addBookToCart, toggleWishlist } from "@/app/actions/books";
+import { addBookToCart, removeBookFromCart, toggleWishlist } from "@/app/actions/books";
 
 export function WishlistButton({
   bookId,
@@ -92,6 +93,35 @@ export function AddToCartButton({
           )}
         </p>
       )}
+    </div>
+  );
+}
+
+export function CartRemoveButton({ bookId }: { bookId: string }) {
+  const router = useRouter();
+  const [message, setMessage] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  function onRemove() {
+    setMessage("");
+    startTransition(async () => {
+      const result = await removeBookFromCart(bookId);
+      setMessage(result.message);
+      if (result.ok) router.refresh();
+    });
+  }
+
+  return (
+    <div>
+      <button
+        className="text-sm font-medium text-[#7b8178] underline-offset-4 hover:text-rose-700 hover:underline disabled:opacity-60"
+        disabled={isPending}
+        onClick={onRemove}
+        type="button"
+      >
+        {isPending ? "Removing…" : "Remove"}
+      </button>
+      <span aria-live="polite" className="sr-only">{message}</span>
     </div>
   );
 }

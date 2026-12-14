@@ -235,7 +235,6 @@ create table public.platform_settings (
 );
 
 create view public.seller_public_profiles
-with (security_invoker = false)
 as
 select
   profiles.id,

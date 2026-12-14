@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { ArrowDown, ArrowRight, BookOpenCheck, Sparkles } from "lucide-react";
 import { motion, useReducedMotion, useScroll } from "framer-motion";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import { MagneticLink } from "@/components/ui/magnetic-link";
 
@@ -14,22 +14,15 @@ const BookScene = dynamic(() => import("./book-scene"), {
 });
 
 export function LandingHero() {
-  const [deviceReady, setDeviceReady] = useState(false);
-  const [lowPower, setLowPower] = useState(false);
+  const lowPower = useSyncExternalStore(
+    subscribeToDeviceProfile,
+    isLowPowerDevice,
+    () => false
+  );
   const reduceMotion = useReducedMotion();
   const { scrollYProgress } = useScroll();
 
-  useEffect(() => {
-    const device = navigator as Navigator & { deviceMemory?: number };
-    setLowPower(
-      (typeof device.deviceMemory === "number" && device.deviceMemory <= 2) ||
-        (typeof navigator.hardwareConcurrency === "number" &&
-          navigator.hardwareConcurrency <= 2)
-    );
-    setDeviceReady(true);
-  }, []);
-
-  const useStaticScene = reduceMotion || lowPower || !deviceReady;
+  const useStaticScene = reduceMotion || lowPower;
 
   return (
     <section className="grain relative min-h-[760px] overflow-hidden bg-[#153c30] text-white sm:min-h-[850px]">
@@ -127,6 +120,22 @@ export function LandingHero() {
       <div className="absolute bottom-0 left-1/2 h-px w-[calc(100%-3rem)] max-w-[1320px] -translate-x-1/2 bg-white/15" />
     </section>
   );
+}
+
+function isLowPowerDevice() {
+  const device = navigator as Navigator & { deviceMemory?: number };
+  return (
+    window.matchMedia("(pointer: coarse)").matches ||
+    (typeof device.deviceMemory === "number" && device.deviceMemory <= 2) ||
+    (typeof navigator.hardwareConcurrency === "number" &&
+      navigator.hardwareConcurrency <= 2)
+  );
+}
+
+function subscribeToDeviceProfile(onChange: () => void) {
+  const pointer = window.matchMedia("(pointer: coarse)");
+  pointer.addEventListener("change", onChange);
+  return () => pointer.removeEventListener("change", onChange);
 }
 
 function SceneFallback() {

@@ -1,11 +1,14 @@
 "use client";
 
 import { ContactShadows, Float, Sparkles } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame } from "@react-three/fiber";
 import type { MotionValue } from "framer-motion";
-import { MathUtils } from "three";
-import type { Group, Mesh } from "three";
+import { Color, MathUtils } from "three";
+import type { Group, Mesh, PointLight } from "three";
 import { useRef, useState } from "react";
+
+const coolRim = new Color("#d5e0bb");
+const warmRim = new Color("#e1835c");
 
 type BookSceneProps = {
   scrollProgress: MotionValue<number>;
@@ -56,7 +59,7 @@ function BookComposition({
   scrollProgress: MotionValue<number>;
 }) {
   const group = useRef<Group>(null);
-  const camera = useThree((state) => state.camera);
+  const rimLight = useRef<PointLight>(null);
   const [clicked, setClicked] = useState(false);
   const clickAge = useRef(2);
 
@@ -76,8 +79,7 @@ function BookComposition({
       3.4,
       delta
     );
-    group.current.position.x = MathUtils.damp(group.current.position.x, state.pointer.x * 0.16, 3, delta);
-    group.current.position.y = MathUtils.damp(group.current.position.y, state.pointer.y * 0.12, 3, delta);
+    group.current.position.x = MathUtils.damp(group.current.position.x, -state.pointer.x * 0.16, 3, delta);
 
     if (clicked && clickAge.current < 1.4) {
       clickAge.current += delta;
@@ -86,10 +88,16 @@ function BookComposition({
     }
 
     const bounce = clicked ? Math.sin(clickAge.current * Math.PI * 2.2) * 0.09 : 0;
-    group.current.position.y += bounce;
+    group.current.position.y = MathUtils.damp(
+      group.current.position.y,
+      state.pointer.y * 0.12 + bounce,
+      3,
+      delta
+    );
     const targetZoom = clicked && clickAge.current < 0.42 ? 6.1 : 7.3;
-    camera.position.z = MathUtils.damp(camera.position.z, targetZoom, 4, delta);
-    camera.lookAt(0, 0, 0);
+    state.camera.position.z = MathUtils.damp(state.camera.position.z, targetZoom, 4, delta);
+    state.camera.lookAt(0, 0, 0);
+    rimLight.current?.color.copy(coolRim).lerp(warmRim, Math.min(scroll * 1.8, 1));
   });
 
   function bounceScene() {
@@ -105,6 +113,12 @@ function BookComposition({
       }}
       onClick={bounceScene}
     >
+      <pointLight
+        ref={rimLight}
+        color="#d5e0bb"
+        intensity={22}
+        position={[-3, 2, 2]}
+      />
       <Float floatIntensity={0.34} rotationIntensity={0.12} speed={1.2}>
         <group position={[0, -0.15, 0]} rotation={[0.12, -0.28, -0.12]}>
           <Book

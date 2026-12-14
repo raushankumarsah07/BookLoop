@@ -272,6 +272,7 @@ $$;
 
 revoke all on function public.has_role(public.app_role) from public;
 grant execute on function public.has_role(public.app_role) to authenticated;
+grant execute on function public.has_role(public.app_role) to anon;
 
 create or replace function public.create_profile_for_new_user()
 returns trigger

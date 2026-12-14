@@ -305,7 +305,10 @@ begin
   for update;
 
   if payment_record.status = 'captured' then
-    return payment_record.razorpay_payment_id = payment_id;
+    if event_type = 'payment.failed' or payment_record.razorpay_payment_id = payment_id then
+      return true;
+    end if;
+    raise exception 'A different Razorpay payment was already captured for this order';
   end if;
 
   if order_record.status = 'cancelled' then

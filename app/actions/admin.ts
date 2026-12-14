@@ -26,6 +26,11 @@ const payoutSchema = z.object({
   reference: z.string().trim().max(120),
 });
 
+const categorySchema = z.object({
+  type: z.enum(["class", "board", "subject"]),
+  name: z.string().trim().min(2).max(80),
+});
+
 export type AdminActionResult = { ok: boolean; message: string };
 
 export async function reviewBookListing(
@@ -77,7 +82,7 @@ export async function inviteDeliveryPartner(
   const { data: existingProfile, error: profileError } = await admin
     .from("profiles")
     .select("id")
-    .ilike("email", parsed.data.email)
+    .eq("email", parsed.data.email)
     .maybeSingle();
   if (profileError) {
     return { ok: false, message: `Unable to look up that account: ${profileError.message}` };
@@ -123,6 +128,16 @@ export async function setDeliveryPartnerActive(
   const access = await requireAdmin();
   if (!access.ok) return access;
 
+  if (!parsed.data.active) {
+    const { count, error: taskError } = await access.supabase
+      .from("deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("assigned_to", parsed.data.partnerId)
+      .in("status", ["assigned", "in_progress"]);
+    if (taskError) return { ok: false, message: `Unable to check active tasks: ${taskError.message}` };
+    if (count) return { ok: false, message: "Reassign or complete active tasks before deactivating this partner." };
+  }
+
   const { data: updated, error } = await access.supabase
     .from("user_roles")
     .update({ is_active: parsed.data.active })
@@ -157,6 +172,27 @@ export async function assignOrderDelivery(
   revalidatePath("/dashboard/admin");
   revalidatePath("/dashboard/delivery");
   return { ok: true, message: "Pickup and delivery tasks assigned." };
+}
+
+export async function reassignFailedDelivery(
+  deliveryId: string,
+  partnerId: string
+): Promise<AdminActionResult> {
+  const parsed = z.object({ deliveryId: z.uuid(), partnerId: z.uuid() }).safeParse({ deliveryId, partnerId });
+  if (!parsed.success) return { ok: false, message: "Choose a failed task and an active partner." };
+
+  const access = await requireAdmin();
+  if (!access.ok) return access;
+
+  const { error } = await access.supabase.rpc("reassign_failed_delivery", {
+    target_delivery_id: parsed.data.deliveryId,
+    target_delivery_partner_id: parsed.data.partnerId,
+  });
+  if (error) return { ok: false, message: `Delivery task could not be reassigned: ${error.message}` };
+
+  revalidatePath("/dashboard/admin");
+  revalidatePath("/dashboard/delivery");
+  return { ok: true, message: "Failed task reassigned." };
 }
 
 export async function markPayoutPaid(
@@ -203,6 +239,56 @@ export async function updatePlatformCommission(commissionBps: number): Promise<A
 
   revalidatePath("/dashboard/admin");
   return { ok: true, message: "Platform commission updated." };
+}
+
+export async function createCategory(type: string, name: string): Promise<AdminActionResult> {
+  const parsed = categorySchema.safeParse({ type, name });
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the category details." };
+
+  const access = await requireAdmin();
+  if (!access.ok) return access;
+
+  const { error } = await access.supabase.from("categories").insert(parsed.data);
+  if (error) {
+    return {
+      ok: false,
+      message: error.code === "23505" ? "That category already exists." : `Category could not be added: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/dashboard/admin");
+  revalidatePath("/browse");
+  revalidatePath("/sell");
+  return { ok: true, message: "Category added." };
+}
+
+export async function removeCategory(categoryId: string): Promise<AdminActionResult> {
+  const parsedId = z.uuid().safeParse(categoryId);
+  if (!parsedId.success) return { ok: false, message: "That category could not be found." };
+
+  const access = await requireAdmin();
+  if (!access.ok) return access;
+
+  const { data: removed, error } = await access.supabase
+    .from("categories")
+    .delete()
+    .eq("id", parsedId.data)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    return {
+      ok: false,
+      message: error.code === "23503"
+        ? "This category is in use and cannot be removed."
+        : `Category could not be removed: ${error.message}`,
+    };
+  }
+  if (!removed) return { ok: false, message: "Category not found." };
+
+  revalidatePath("/dashboard/admin");
+  revalidatePath("/browse");
+  revalidatePath("/sell");
+  return { ok: true, message: "Category removed." };
 }
 
 async function requireAdmin() {

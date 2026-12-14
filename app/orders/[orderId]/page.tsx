@@ -6,6 +6,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { CancelOrderButton } from "@/components/checkout/cancel-order-button";
+import { SellerReviewForm } from "@/components/orders/seller-review-form";
+import { OrderLiveUpdates } from "@/components/orders/order-live-updates";
 import { createClient } from "@/lib/supabase/server";
 import type { Json, OrderStatus } from "@/types/database";
 
@@ -57,7 +59,7 @@ async function OrderContent({ params }: { params: Promise<{ orderId: string }> }
 
   const [{ data: items, error: itemsError }, { data: events, error: eventsError }, { data: payment, error: paymentError }] =
     await Promise.all([
-      supabase.from("order_items").select("id,title_snapshot,author_snapshot,condition_snapshot,price_paise").eq("order_id", order.id),
+      supabase.from("order_items").select("id,seller_id,title_snapshot,author_snapshot,condition_snapshot,price_paise").eq("order_id", order.id),
       supabase.from("order_status_events").select("status,note,created_at").eq("order_id", order.id).order("created_at"),
       supabase.from("payments").select("status").eq("order_id", order.id).maybeSingle(),
     ]);
@@ -66,11 +68,21 @@ async function OrderContent({ params }: { params: Promise<{ orderId: string }> }
   if (eventsError) throw new Error(`Unable to load order updates: ${eventsError.message}`);
   if (paymentError) throw new Error(`Unable to load payment status: ${paymentError.message}`);
 
+  const { data: reviews, error: reviewsError } = items.length
+    ? await supabase
+        .from("reviews")
+        .select("order_item_id,rating")
+        .in("order_item_id", items.map(({ id }) => id))
+    : { data: [], error: null };
+  if (reviewsError) throw new Error(`Unable to load your seller reviews: ${reviewsError.message}`);
+  const reviewByItem = new Map(reviews.map((review) => [review.order_item_id, review.rating]));
+
   const activeStep = statusSteps.findIndex((step) => step.status === order.status);
   const address = getAddress(order.buyer_address_snapshot);
 
   return (
     <div className="mx-auto max-w-[1000px] px-5 py-10 sm:px-8 sm:py-14">
+      <OrderLiveUpdates orderId={order.id} />
       <Link className="inline-flex items-center gap-2 text-sm font-medium text-[#536958] hover:underline" href="/orders">
         <ArrowLeft aria-hidden="true" size={16} /> All orders
       </Link>
@@ -133,6 +145,9 @@ async function OrderContent({ params }: { params: Promise<{ orderId: string }> }
                     <p className="font-medium text-[#173c30]">{item.title_snapshot}</p>
                     <p className="mt-1 text-xs capitalize text-[#718071]">{item.author_snapshot} · {item.condition_snapshot.replace("_", " ")}</p>
                     <p className="mt-1 text-sm font-semibold text-[#315844]">{money.format(item.price_paise / 100)}</p>
+                    {order.status === "delivered" && (
+                      <SellerReviewForm initialRating={reviewByItem.get(item.id)} orderItemId={item.id} />
+                    )}
                   </li>
                 ))}
               </ul>

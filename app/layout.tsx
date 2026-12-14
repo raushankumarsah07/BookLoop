@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
+import { GlobalDock } from "@/components/navigation/global-dock";
+import { RealtimeNotification } from "@/components/navigation/realtime-notification";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -41,8 +44,15 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col pb-20 sm:pb-24">
+        {children}
+        <RealtimeNotification />
+        <Suspense fallback={null}>
+          <GlobalDock />
+        </Suspense>
+      </body>
     </html>
   );
 }

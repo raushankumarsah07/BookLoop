@@ -33,7 +33,7 @@ BookLoop is a marketplace for second-hand school textbooks, connecting students 
    Supabase's legacy anon key is accepted as `NEXT_PUBLIC_SUPABASE_ANON_KEY` if needed. Never put a Supabase service-role key in a `NEXT_PUBLIC_` variable.
 
 4. Apply the database migration and seed:
-   - In the Supabase SQL Editor, run `supabase/migrations/20261214000000_bookloop_initial_schema.sql`, then `supabase/migrations/20261214010000_bookloop_checkout.sql`.
+   - In the Supabase SQL Editor, run the migrations in order: `20261214000000_bookloop_initial_schema.sql`, `20261214010000_bookloop_checkout.sql`, `20261214020000_bookloop_admin_delivery.sql`, and `20261214030000_bookloop_realtime.sql`.
    - Create a BookLoop account and choose **Sell books too**.
    - Run `supabase/seed.sql` to add class, board, and subject categories plus sample listings for the first seller account.
    - For local Supabase CLI workflows, start a local project with `npx supabase start`; after linking/initializing the project, `npx supabase db reset` applies migrations and `supabase/seed.sql`.
@@ -68,11 +68,15 @@ on conflict (user_id, role) do nothing;
 
 Replace the example UUID before running the statements. Do not expose service-role credentials to a browser.
 
+The admin control room is available at `/dashboard/admin`. It reviews pending listings, invites or activates delivery partners, assigns paid orders, maintains categories and commission, and records manual seller payouts. Deactivating a delivery partner is blocked while they have active tasks. Delivery partners can work assigned tasks at `/dashboard/delivery`; buyer order history and tracking are available at `/orders`.
+
+Delivered orders can be reviewed once per book. Order status events and buyer notifications are added to Supabase Realtime by the final migration; users can follow tracking updates live and receive in-app notifications.
+
 ## Database and security
 
 The migration creates the marketplace schema, full-text book search index, indexes for filters and dashboards, the public `book-images` Storage bucket, and RLS policies. Every user-owned table is scoped by `auth.uid()`; role grants are separate from the profile's primary role so a buyer may also sell. Payment, order, and payout writes are server-only. Delivery partners can update assigned task status through the guarded `update_delivery_status` database function.
 
-Seeded sample listings are linked to the earliest existing seller account. If there are no seller accounts when `supabase/seed.sql` runs, the category seed still completes; create a seller account and run the seed again to create the sample listings.
+Seeded sample listings and their sample pickup address are linked to the earliest existing seller account. If there are no seller accounts when `supabase/seed.sql` runs, the category seed still completes; create a seller account and run the seed again to create the sample listings.
 
 ## Razorpay configuration
 

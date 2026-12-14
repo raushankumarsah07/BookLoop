@@ -181,6 +181,10 @@ begin
     (select count(*)::bigint from public.orders),
     'active_users',
     (select count(*)::bigint from public.profiles),
+    'captured_payments',
+    (select count(*)::bigint from public.payments where public.payments.status = 'captured'),
+    'failed_payments',
+    (select count(*)::bigint from public.payments where public.payments.status = 'failed'),
     'orders_by_status',
     coalesce((
       select jsonb_agg(jsonb_build_object('status', order_statuses.status, 'count', order_statuses.count))
@@ -211,6 +215,47 @@ $$;
 
 revoke all on function public.get_admin_analytics() from public;
 grant execute on function public.get_admin_analytics() to authenticated;
+
+create or replace function public.reassign_failed_delivery(
+  target_delivery_id uuid,
+  target_delivery_partner_id uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  partner_is_active boolean;
+begin
+  if not public.has_role('admin') then
+    raise exception 'Administrator access is required';
+  end if;
+
+  select user_roles.is_active
+  into partner_is_active
+  from public.user_roles
+  where user_roles.user_id = target_delivery_partner_id
+    and user_roles.role = 'delivery';
+  if coalesce(partner_is_active, false) is not true then
+    raise exception 'Choose an active delivery partner';
+  end if;
+
+  update public.deliveries
+  set assigned_to = target_delivery_partner_id,
+      status = 'assigned',
+      completed_at = null
+  where id = target_delivery_id
+    and status = 'failed';
+
+  if not found then
+    raise exception 'Only failed delivery tasks can be reassigned';
+  end if;
+end;
+$$;
+
+revoke all on function public.reassign_failed_delivery(uuid, uuid) from public;
+grant execute on function public.reassign_failed_delivery(uuid, uuid) to authenticated;
 
 create or replace function public.update_delivery_status(
   target_delivery_id uuid,

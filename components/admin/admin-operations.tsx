@@ -5,8 +5,11 @@ import { useState } from "react";
 
 import {
   assignOrderDelivery,
+  createCategory as addCategory,
   inviteDeliveryPartner,
   markPayoutPaid,
+  removeCategory as deleteCategory,
+  reassignFailedDelivery,
   reviewBookListing,
   setDeliveryPartnerActive,
   updatePlatformCommission,
@@ -46,6 +49,19 @@ export type AdminPayout = {
   net_paise: number;
   status: "pending" | "paid" | "on_hold";
   created_at: string;
+};
+
+export type AdminFailedDelivery = {
+  id: string;
+  order_id: string;
+  type: "pickup" | "delivery";
+  assigned_to: string | null;
+};
+
+export type AdminCategory = {
+  id: string;
+  type: "class" | "board" | "subject";
+  name: string;
 };
 
 export function ListingReviewControls({ bookId }: { bookId: string }) {
@@ -201,8 +217,9 @@ export function DeliveryAssignmentForm({
   partners: AdminPartner[];
 }) {
   const router = useRouter();
+  const activePartners = partners.filter((partner) => partner.is_active);
   const [orderId, setOrderId] = useState(orders[0]?.id ?? "");
-  const [partnerId, setPartnerId] = useState(partners[0]?.id ?? "");
+  const [partnerId, setPartnerId] = useState(activePartners[0]?.id ?? "");
   const [result, setResult] = useState<AdminActionResult | null>(null);
   const [isPending, setIsPending] = useState(false);
 
@@ -219,7 +236,7 @@ export function DeliveryAssignmentForm({
     }
   }
 
-  if (orders.length === 0 || partners.length === 0) {
+  if (orders.length === 0 || activePartners.length === 0) {
     return (
       <p className="mt-3 rounded-xl bg-[#f5f6ef] p-4 text-sm leading-6 text-[#718071]">
         {orders.length === 0 ? "Paid, confirmed orders awaiting delivery assignment will appear here." : "Invite or activate a delivery partner before assigning an order."}
@@ -240,7 +257,7 @@ export function DeliveryAssignmentForm({
       <label className="text-sm font-medium text-[#536958]">
         Delivery partner
         <select className="mt-2 min-h-11 w-full rounded-xl border border-[#173c30]/15 bg-white px-3" onChange={(event) => setPartnerId(event.target.value)} value={partnerId}>
-          {partners.filter((partner) => partner.is_active).map((partner) => (
+          {activePartners.map((partner) => (
             <option key={partner.id} value={partner.id}>{partner.display_name} · {partner.email}</option>
           ))}
         </select>
@@ -249,6 +266,57 @@ export function DeliveryAssignmentForm({
         {isPending ? "Assigning…" : "Assign pickup & delivery"}
       </button>
       <div className="sm:col-span-2"><ActionFeedback result={result} /></div>
+    </form>
+  );
+}
+
+export function ReassignFailedTaskForm({
+  task,
+  partners,
+}: {
+  task: AdminFailedDelivery;
+  partners: AdminPartner[];
+}) {
+  const router = useRouter();
+  const activePartners = partners.filter((partner) => partner.is_active);
+  const [partnerId, setPartnerId] = useState(activePartners[0]?.id ?? "");
+  const [result, setResult] = useState<AdminActionResult | null>(null);
+  const [isPending, setIsPending] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsPending(true);
+    setResult(null);
+    try {
+      const actionResult = await reassignFailedDelivery(task.id, partnerId);
+      setResult(actionResult);
+      if (actionResult.ok) router.refresh();
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  if (activePartners.length === 0) {
+    return <p className="mt-3 text-xs text-[#818a80]">Activate a partner to reassign this task.</p>;
+  }
+
+  return (
+    <form className="mt-3 flex flex-wrap gap-2" onSubmit={submit}>
+      <label className="sr-only" htmlFor={`reassign-${task.id}`}>Assign failed task to partner</label>
+      <select
+        className="min-h-10 min-w-0 flex-1 rounded-xl border border-[#173c30]/15 bg-white px-3 text-xs"
+        id={`reassign-${task.id}`}
+        onChange={(event) => setPartnerId(event.target.value)}
+        value={partnerId}
+      >
+        {activePartners.map((partner) => (
+          <option key={partner.id} value={partner.id}>{partner.display_name}</option>
+        ))}
+      </select>
+      <button className="min-h-10 rounded-full bg-[#173c30] px-4 text-xs font-semibold text-white disabled:opacity-50" disabled={isPending} type="submit">
+        {isPending ? "Assigning…" : "Reassign"}
+      </button>
+      <div className="w-full"><ActionFeedback result={result} /></div>
     </form>
   );
 }
@@ -335,6 +403,87 @@ export function CommissionControl({ commissionBps }: { commissionBps: number }) 
       <div className="w-full"><ActionFeedback result={result} /></div>
     </form>
   );
+}
+
+export function CategoryManager({ categories }: { categories: AdminCategory[] }) {
+  const router = useRouter();
+  const [type, setType] = useState<AdminCategory["type"]>("subject");
+  const [name, setName] = useState("");
+  const [result, setResult] = useState<AdminActionResult | null>(null);
+  const [isPending, setIsPending] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsPending(true);
+    setResult(null);
+    try {
+      const actionResult = await addCategory(type, name);
+      setResult(actionResult);
+      if (actionResult.ok) {
+        setName("");
+        router.refresh();
+      }
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm("Remove this category? Categories used by books cannot be removed.")) return;
+    setIsPending(true);
+    setResult(null);
+    try {
+      const actionResult = await deleteCategory(id);
+      setResult(actionResult);
+      if (actionResult.ok) router.refresh();
+    } finally {
+      setIsPending(false);
+    }
+  }
+
+  return (
+    <section className="rounded-[1.7rem] border border-[#173c30]/10 bg-white/80 p-5 sm:p-6">
+      <h2 className="text-lg font-semibold text-[#23372a]">Category catalogue</h2>
+      <form className="mt-4 grid gap-3 sm:grid-cols-[0.7fr_1fr_auto]" onSubmit={submit}>
+        <label className="text-sm font-medium text-[#536958]">
+          Type
+          <select className="mt-2 min-h-11 w-full rounded-xl border border-[#173c30]/15 bg-white px-3" onChange={(event) => {
+            const value = event.target.value;
+            if (isCategoryType(value)) setType(value);
+          }} value={type}>
+            <option value="subject">Subject</option>
+            <option value="board">Board</option>
+            <option value="class">Class</option>
+          </select>
+        </label>
+        <label className="text-sm font-medium text-[#536958]">
+          Name
+          <input className="mt-2 min-h-11 w-full rounded-xl border border-[#173c30]/15 bg-white px-3" maxLength={80} minLength={2} onChange={(event) => setName(event.target.value)} required value={name} />
+        </label>
+        <button className="min-h-11 self-end rounded-full bg-[#173c30] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={isPending} type="submit">
+          Add
+        </button>
+      </form>
+      <ActionFeedback result={result} />
+      <ul className="mt-5 max-h-80 space-y-2 overflow-y-auto">
+        {categories.map((category) => (
+          <li className="flex items-center justify-between gap-3 rounded-xl bg-[#f5f6ef] px-3 py-2" key={category.id}>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium text-[#314138]">{category.name}</span>
+              <span className="block text-[10px] uppercase tracking-wide text-[#8a9487]">{category.type}</span>
+            </span>
+            <button className="shrink-0 rounded-full px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50" disabled={isPending} onClick={() => remove(category.id)} type="button">
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function isCategoryType(value: string): value is AdminCategory["type"] {
+  return value === "class" || value === "board" || value === "subject";
 }
 
 function ActionFeedback({ result }: { result: AdminActionResult | null }) {

@@ -351,6 +351,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      reassign_failed_delivery: {
+        Args: { target_delivery_id: string; target_delivery_partner_id: string };
+        Returns: undefined;
+      };
       process_razorpay_webhook: {
         Args: {
           event_id: string;

@@ -135,7 +135,7 @@ begin
   insert into public.order_status_events (order_id, status, note, changed_by)
   values (created_order_id, 'placed', 'Order placed; awaiting payment.', buyer_id);
 
-  return query select created_order_id, subtotal;
+  return query select created_order_id, subtotal::integer;
 end;
 $$;
 
@@ -185,11 +185,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  buyer_id uuid := (select auth.uid());
+  current_buyer_id uuid := (select auth.uid());
   current_status public.order_status;
   current_payment_status public.payment_status;
 begin
-  if buyer_id is null then
+  if current_buyer_id is null then
     raise exception 'Sign in before cancelling an order';
   end if;
 
@@ -198,7 +198,7 @@ begin
   from public.orders
   join public.payments on payments.order_id = orders.id
   where orders.id = target_order_id
-    and orders.buyer_id = buyer_id
+    and orders.buyer_id = current_buyer_id
   for update of orders, payments;
 
   if not found then
@@ -223,7 +223,7 @@ begin
     and status = 'approved';
 
   insert into public.cart_items (user_id, book_id)
-  select buyer_id, order_items.book_id
+  select current_buyer_id, order_items.book_id
   from public.order_items
   join public.books on books.id = order_items.book_id
   where order_items.order_id = target_order_id
@@ -240,7 +240,7 @@ begin
   where id = target_order_id;
 
   insert into public.order_status_events (order_id, status, note, changed_by)
-  values (target_order_id, 'cancelled', 'Checkout was cancelled; books were returned to your cart.', buyer_id);
+  values (target_order_id, 'cancelled', 'Checkout was cancelled; books were returned to your cart.', current_buyer_id);
 end;
 $$;
 

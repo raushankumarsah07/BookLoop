@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 
 import { CancelOrderButton } from "@/components/checkout/cancel-order-button";
@@ -84,9 +84,6 @@ export function CheckoutForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [pendingOrderId, setPendingOrderId] = useState("");
-  const savedAddress = addresses.find(
-    (address) => address.id === useFormValuePlaceholder
-  );
   const subtotal = books.reduce((total, book) => total + book.price_paise, 0);
   const form = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutFormSchema),
@@ -102,7 +99,7 @@ export function CheckoutForm({
       postalCode: "",
     },
   });
-  const selectedAddressId = form.watch("savedAddressId");
+  const selectedAddressId = useWatch({ control: form.control, name: "savedAddressId" });
   const selectedAddress = addresses.find((address) => address.id === selectedAddressId);
 
   async function onSubmit(values: CheckoutFormValues) {
@@ -291,7 +288,7 @@ function CheckoutField({
   inputMode?: "numeric";
   label: string;
   name: "recipientName" | "phone" | "line1" | "line2" | "area" | "city" | "state" | "postalCode";
-  register: ReturnType<typeof useForm<CheckoutFormValues>>["register"];
+  register: UseFormRegister<CheckoutFormValues>;
   type?: string;
 }) {
   return (
@@ -333,4 +330,3 @@ async function loadRazorpayScript() {
   });
 }
 
-const useFormValuePlaceholder = "";

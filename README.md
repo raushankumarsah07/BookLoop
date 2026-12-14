@@ -6,7 +6,7 @@ BookLoop is a marketplace for second-hand school textbooks, connecting students 
 
 - Next.js 16 App Router, React 19, TypeScript, Tailwind CSS
 - Supabase Auth, Postgres, Storage, Row Level Security, and Realtime
-- Razorpay for INR payments (payment routes are added in the checkout phase)
+- Razorpay for INR payments, signed server-side checkout, and idempotent webhooks
 - Vercel deployment target
 
 ## Local setup
@@ -24,12 +24,16 @@ BookLoop is a marketplace for second-hand school textbooks, connecting students 
    NEXT_PUBLIC_SITE_URL=http://localhost:3000
    NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
+   SUPABASE_SERVICE_ROLE_KEY=your-server-only-service-role-key
+   RAZORPAY_KEY_ID=rzp_test_your-key-id
+   RAZORPAY_KEY_SECRET=your-server-only-key-secret
+   RAZORPAY_WEBHOOK_SECRET=your-webhook-signing-secret
    ```
 
    Supabase's legacy anon key is accepted as `NEXT_PUBLIC_SUPABASE_ANON_KEY` if needed. Never put a Supabase service-role key in a `NEXT_PUBLIC_` variable.
 
 4. Apply the database migration and seed:
-   - In the Supabase SQL Editor, run `supabase/migrations/20261214000000_bookloop_initial_schema.sql`.
+   - In the Supabase SQL Editor, run `supabase/migrations/20261214000000_bookloop_initial_schema.sql`, then `supabase/migrations/20261214010000_bookloop_checkout.sql`.
    - Create a BookLoop account and choose **Sell books too**.
    - Run `supabase/seed.sql` to add class, board, and subject categories plus sample listings for the first seller account.
    - For local Supabase CLI workflows, start a local project with `npx supabase start`; after linking/initializing the project, `npx supabase db reset` applies migrations and `supabase/seed.sql`.
@@ -72,7 +76,13 @@ Seeded sample listings are linked to the earliest existing seller account. If th
 
 ## Razorpay configuration
 
-Razorpay order creation, payment verification, and the webhook are part of the checkout phase. Keep `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `SUPABASE_SERVICE_ROLE_KEY` server-only. In Razorpay, configure the webhook URL as `https://YOUR_DOMAIN/api/webhooks/razorpay` and subscribe to payment capture/failure events after the endpoint is implemented.
+1. Add your Razorpay test credentials to `.env.local`; use `rzp_test_...` credentials for local testing.
+2. Keep `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `SUPABASE_SERVICE_ROLE_KEY` server-only. Only the Razorpay key ID is returned to the browser.
+3. Configure the Razorpay webhook URL as `https://YOUR_DOMAIN/api/webhooks/razorpay`, copy its signing secret to `RAZORPAY_WEBHOOK_SECRET`, and subscribe to `payment.captured` and `payment.failed`.
+4. Checkout creates the order and total in Postgres from the buyer's current cart, reserves the available books, and then creates a Razorpay order on the server. The payment callback signature and raw webhook signature are verified server-side. Captured payments confirm the order and create pending seller payout records; the admin settles those records manually.
+5. Delivery is currently shown as free at checkout. The checkout database function reserves each one-off book so it cannot be purchased twice. Cancelling an unpaid reservation returns eligible books to the buyer's cart.
+
+The checkout route and the webhook require Supabase's server-only service role key to apply verified payment events. Never use that key in a `NEXT_PUBLIC_` variable or expose it to client components.
 
 ## Validation
 

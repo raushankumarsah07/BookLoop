@@ -332,8 +332,12 @@ export type Database = {
         Returns: string;
       };
       create_checkout_order: {
-        Args: { target_buyer_id: string; target_address_id: string };
+        Args: { target_address_id: string };
         Returns: { order_id: string; amount_paise: number }[];
+      };
+      attach_razorpay_order: {
+        Args: { target_order_id: string; target_razorpay_order_id: string };
+        Returns: undefined;
       };
       cancel_checkout_order: {
         Args: { target_order_id: string; failure_note?: string };
